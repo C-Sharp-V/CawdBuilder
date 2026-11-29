@@ -30,149 +30,11 @@ Future versions of the specification must update the version number as follows:
 
 ## Setup
 
-To add the CAWD builder as a compilation step, the project must be modified as follows:
+The CAWD builder is distributed in the C#V verification package, the only package a project references to enable the contract verification. The package, the properties that enable the verification and the options of the CAWD compiler are described in the [C#V Verification specification][verification-spec].
 
-1. Add a reference to the verification package.
+When the verification is enabled, the `CawdVerify` target of the `.targets` file of the package runs the builder after the build, with the `dotnet` host, and passes it all the values it needs on its command line (see the [Command Line Arguments](#command-line-arguments) section and the [C#V Verification Running the Builder section][verification-running-builder-spec]). The builder doesn't read the editorconfig file that MSBuild generates for the compilation, and doesn't need the properties to be visible to Roslyn: the `.props` file of the package makes them visible for the CAWD analyzer, which reads them from the editorconfig file (see the CAWD analyzer specification).
 
-```xml
-<ItemGroup>
-    <PackageReference Include="C-Sharp-V.Verification" Version="1.0.0" />
-</ItemGroup>
-```
-
-The verification package is the only package a project references to enable the contract verification (see the [C#V Verification README][verification-readme]). It is a development dependency, and contains the CAWD builder and the CAWD compiler for each supported platform: `win-x64`, `linux-x64`, `linux-musl-x64` and `osx-x64`. The builder and the compiler are not referenced as separate packages.
-
-The verification package comes with a `.props` file that selects the tools for the platform of the .NET SDK that builds the project, and defines `CawdBuilderPath`, the full path of the builder, and `CawdCompilerPath`, the full path of the CAWD compiler (see the [CAWD interface Finding the Compiler section][cawd-interface-finding-compiler-spec]):
-
-```xml
-<PropertyGroup>
-    <CawdRuntimeIdentifier Condition="'$(CawdRuntimeIdentifier)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</CawdRuntimeIdentifier>
-    <CawdToolsDirectory>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', 'tools', '$(CawdRuntimeIdentifier)'))</CawdToolsDirectory>
-    <CawdBuilderPath>$(CawdToolsDirectory)CawdBuilder\CawdBuilder.dll</CawdBuilderPath>
-    <CawdCompilerFileName>CawdCompiler</CawdCompilerFileName>
-    <CawdCompilerFileName Condition="$(CawdRuntimeIdentifier.StartsWith('win'))">CawdCompiler.exe</CawdCompilerFileName>
-</PropertyGroup>
-
-<PropertyGroup Condition="Exists('$(CawdToolsDirectory)CawdCompiler\$(CawdCompilerFileName)')">
-    <CawdCompilerPath>$(CawdToolsDirectory)CawdCompiler\$(CawdCompilerFileName)</CawdCompilerPath>
-</PropertyGroup>
-
-<ItemGroup>
-    <CompilerVisibleProperty Include="CawdCompilerPath" />
-</ItemGroup>
-```
-
-The builder runs with the `dotnet` host, while the compiler is started as an executable for the platform (see the [CAWD interface Starting the Compiler section][cawd-interface-starting-compiler-spec]). This is why the package contains a copy of the tools for each platform. On a platform that is not supported, the tools directory doesn't exist and `CawdCompilerPath` stays empty. The `.targets` file passes `CawdCompilerPath` to the builder with `--compiler-path`.
-
-The verification package also comes with a `.targets` file that adds the following step to the MSBuild compilation:
-
-```xml
-<PropertyGroup Condition="'$(CawdVerify)' == 'true'">
-    <ProvideCommandLineArgs>true</ProvideCommandLineArgs>
-    <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
-    <CompilerGeneratedFilesOutputPath Condition="'$(CompilerGeneratedFilesOutputPath)' == ''">$(IntermediateOutputPath)/generated</CompilerGeneratedFilesOutputPath>
-    <CawdArgsFile>$(IntermediateOutputPath)cawd.rsp</CawdArgsFile>
-</PropertyGroup>
-
-<ItemGroup Condition="'$(CawdVerify)' == 'true'">
-    <CoreCompileCache Include="CawdVerify" />
-</ItemGroup>
-
-<Target Name="CawdSaveCompilerArgs"
-        AfterTargets="CoreCompile"
-        Condition="'$(CawdVerify)' == 'true' and '@(CscCommandLineArgs)' != ''">
-    <WriteLinesToFile File="$(CawdArgsFile)"
-                      Lines="@(CscCommandLineArgs)"
-                      Overwrite="true"
-                      WriteOnlyWhenDifferent="true" />
-</Target>
-
-<Target Name="CawdCheckPlatform"
-        BeforeTargets="CawdVerify"
-        Condition="'$(CawdVerify)' == 'true' and '$(DesignTimeBuild)' != 'true' and '$(IsCrossTargetingBuild)' != 'true'">
-    <Error Condition="'$(CawdCompilerPath)' == '' or !Exists('$(CawdBuilderPath)')"
-           Code="CAWD8100"
-           Text="The C#V verification is not available for the '$(CawdRuntimeIdentifier)' platform. The supported platforms are win-x64, linux-x64, linux-musl-x64 and osx-x64." />
-</Target>
-
-<Target Name="CawdVerify"
-        AfterTargets="Build"
-        Condition="'$(CawdVerify)' == 'true' and '$(DesignTimeBuild)' != 'true' and '$(IsCrossTargetingBuild)' != 'true'"
-        Inputs="$(CawdArgsFile);@(Compile);@(ReferencePath);$(CawdBuilderPath);$(CawdCompilerPath)"
-        Outputs="$(IntermediateOutputPath)cawd.stamp">
-    <Exec Command="dotnet &quot;$(CawdBuilderPath)&quot; --project &quot;$(MSBuildProjectFullPath)&quot; --intermediate-output-path &quot;$(IntermediateOutputPath.TrimEnd('\/'))&quot; --compiler-path &quot;$(CawdCompilerPath)&quot; --args &quot;$(CawdArgsFile)&quot; --pipe-count &quot;$(csharpv_compiler_pipe_count)&quot; --thread-count &quot;$(csharpv_compiler_thread_count)&quot; --timeout &quot;$(csharpv_compiler_timeout)&quot;" IgnoreExitCode="true">
-        <Output TaskParameter="ExitCode" PropertyName="CawdExitCode" />
-    </Exec>
-    <Error Condition="'$(CawdExitCode)' != '0'" Code="CAWD8000" Text="The contract verification failed." />
-    <Touch Files="$(IntermediateOutputPath)cawd.stamp" AlwaysCreate="true" />
-</Target>
-```
-
-The `CawdCheckPlatform` target stops the build with the `CAWD8100` error when the verification is enabled on a platform that the package doesn't support, rather than running the builder without a compiler.
-
-The `Exec` task ignores the exit code of the builder, and the `Error` task fails the target instead when the exit code is not zero (see the [Summary Error](#summary-error) section).
-
-The `CawdVerify` target runs only if one of its inputs is newer than the `cawd.stamp` file, which is touched after a successful verification. Its inputs are:
-+ The file given with `--args` and the source files, for changes in the code of the project or in the options of the compilation.
-+ The referenced assemblies (`@(ReferencePath)`), for changes in the contracts of the assemblies that the project uses, which don't always change the file given with `--args`.
-+ The builder itself, so that the code is verified again when the verification package is updated with a new builder.
-+ The CAWD compiler, so that the code is verified again when the verification package is updated with a new compiler, which includes the CAWD engine. If the platform is not supported, `CawdCompilerPath` is empty and adds no input, but the `CawdCheckPlatform` target has already stopped the build.
-
-The builder receives all the values it needs from MSBuild on its command line. It doesn't read the editorconfig file that MSBuild generates for the compilation, and doesn't need the properties to be visible to Roslyn. The project path and the intermediate output path are passed to `GetCompilationId` (see the [Compilation ID](#compilation-id) section).
-
-`IntermediateOutputPath` ends with a directory separator, which would escape the closing quote of the argument in a Windows command line: `"obj\x64\Debug\net10.0\"` is read as `obj\x64\Debug\net10.0"` followed by the next arguments. The `.targets` file therefore removes the trailing separator with `TrimEnd`. The builder doesn't need the value to be the one the CAWD analyzer reads: the client name, also part of the compilation ID, already makes the IDs of the builder and the analyzer different for the same compilation, so that their requests stay separate in the CAWD compiler.
-
-The `CawdSaveCompilerArgs` target writes the file given with `--args` only when `CoreCompile` runs: when the project is up to date, `CoreCompile` is skipped and the file is kept from the previous build. The SDK skips `CoreCompile` if the items of `CoreCompileCache`, among other inputs, haven't changed. Enabling the verification of a project that is already up to date, for example with `-p:CawdVerify=true`, would then leave no file to read, and no generated files on disk. The `CoreCompileCache` item added when `CawdVerify` is `true` changes these inputs, so that `CoreCompile` runs again when the verification is enabled or disabled.
-
-`EmitCompilerGeneratedFiles` makes Roslyn write the code produced by source generators to disk, in the directory given with the `/generatedfilesout:` option in the file given with `--args`. The translation library doesn't verify this code, but needs the symbols it declares, and the builder doesn't run source generators itself (see the [Code Base](#code-base) section).
-
-The `.targets` file also sets `CompilerGeneratedFilesOutputPath`, the directory given with `/generatedfilesout:`, if the project doesn't set it. The SDK gives this property a default value, `$(IntermediateOutputPath)/generated`, only if `EmitCompilerGeneratedFiles` is already `true` when it evaluates its own targets, which happens before the `.targets` files of packages are imported. Without this line, the SDK reports the warning `EmitCompilerGeneratedFiles was true, but no CompilerGeneratedFilesOutputPath was provided` and doesn't write the generated files. The same value as the default of the SDK is used.
-
-The `.props` file of the verification package also initializes default values for optional properties that the CAWD builder supports, unless they were set before the file is imported, for example in a `Directory.Build.props` file:
-
-```xml
-<PropertyGroup>
-    <csharpv_compiler_pipe_count Condition="'$(csharpv_compiler_pipe_count)' == ''">16</csharpv_compiler_pipe_count>
-    <csharpv_compiler_thread_count Condition="'$(csharpv_compiler_thread_count)' == ''">0</csharpv_compiler_thread_count>
-    <csharpv_compiler_timeout Condition="'$(csharpv_compiler_timeout)' == ''">0</csharpv_compiler_timeout>
-</PropertyGroup>
-```
-
-Note that `csharpv_compiler_pipe_count` is `16`, the value of `DefaultPipeCount` in the CAWD interface, which is also the default of the CAWD compiler. The CAWD builder uses this value when looking for a pipe to communicate with the compiler.
-
-2. Specify that the project should run that step, with:
-
-```xml
-<PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Verification|x64'">
-    <CawdVerify>true</CawdVerify>
-</PropertyGroup>
-```
-
-3. In the same project, specify additional properties recognized by the C#V toolchain. This step is optional.
-
-```xml
-<PropertyGroup>
-    <build_with_csharpv>true</build_with_csharpv>
-    <csharpv_compiler_pipe_count>16</csharpv_compiler_pipe_count>
-    <csharpv_compiler_thread_count>4</csharpv_compiler_thread_count>
-    <csharpv_compiler_timeout>180</csharpv_compiler_timeout>
-</PropertyGroup>
-<ItemGroup>
-    <CompilerVisibleProperty Include="build_with_csharpv" />
-</ItemGroup>
-```
-
-The first property, `build_with_csharpv`, indicates that Roslyn should use the custom C#V compiler. The CAWD builder does not use this property; it is shown in the specification for information.
-
-The other properties are passed to the CAWD compiler using the `--pipe-count`, `--thread-count` and `--timeout` options respectively. If the user doesn't specify them in their project file, the default values set in the `.props` file in the verification package apply: `16` pipes, the default of the CAWD compiler, and `0` for the number of threads and the timeout, which tells the CAWD compiler to use its own default.
-
-Note that different projects could specify different options. By design, the compiler uses these values the first time it is started, and they are ignored afterward.
-
-The example above uses a dedicated configuration name, `Verification`, instead of `Debug` or `Release`, because verifying code contracts is a lengthy operation. Most users will want to do that only when they can afford the time. This document doesn't explain how to set up the Visual Studio project and solution to add a new configuration.
-
-Note that the CAWD builder is not executed unless `CawdVerify` is `true`. The user can do this in two ways:
-+ Compiling a configuration that sets this property (`Verification` in the example above), for example by selecting this configuration as the active one in the Visual Studio IDE, or specifying `-c Verification -p:Platform=x64` in the `dotnet build` command line.
-+ Setting this property directly with `-p:CawdVerify=true` on the `dotnet build` command line, which enables the verification of the `Debug` or `Release` configurations.
+The `.targets` file also saves the command line of the C# compiler to the file given with `--args`, and makes Roslyn write the code produced by source generators to disk, since the builder doesn't run source generators itself (see the [C#V Verification Targets File section][verification-targets-spec] and the [Code Base](#code-base) section).
 
 ## Command Line Arguments
 
@@ -184,9 +46,11 @@ The following arguments are mandatory.
 | `--intermediate-output-path` | The intermediate output path of the project (`IntermediateOutputPath`), without its trailing directory separator. |
 | `--args` | A path to a file containing the full Roslyn command line of the compilation, one argument per line, written by MSBuild (see the [Reading the Arguments](#reading-the-arguments) section). |
 
-The `--compiler-path` argument is the full path of the CAWD compiler executable (`CawdCompilerPath`). The `.targets` file always gives it, and doesn't run the builder when its value is empty. The builder accepts an empty or missing value, and reports it when it starts the compiler (see the [Starting the Compiler](#starting-the-compiler) section).
+The builder doesn't need the intermediate output path to be the one the CAWD analyzer reads: the client name, also part of the compilation ID, already makes the IDs of the builder and the analyzer different for the same compilation, so that their requests stay separate in the CAWD compiler.
 
-The `--pipe-count`, `--thread-count` and `--timeout` command line arguments are optional and passed to the CAWD compiler. See the [CAWD compiler Command Line Options section][cawd-compiler-options-spec]. When the builder is run by the `.targets` file of the verification package, these arguments always have a value, since the `.props` file of the package gives each of the corresponding properties a default value (see the [Setup](#setup) section). If the user sets one of these properties to an empty value, the argument is empty and the builder reports an `InvalidCommandLine` error. When an argument is missing, for example when the builder is run outside of MSBuild, `--pipe-count` defaults to `DefaultPipeCount`, and `--thread-count` and `--timeout` default to `0`, so that the corresponding option is not given to the compiler.
+The `--compiler-path` argument is the full path of the CAWD compiler executable (`CawdCompilerPath`). The `.targets` file of the verification package always gives it, and doesn't run the builder when its value is empty (see the [C#V Verification Checking the Platform section][verification-checking-platform-spec]). The builder accepts an empty or missing value, and reports it when it starts the compiler (see the [Starting the Compiler](#starting-the-compiler) section).
+
+The `--pipe-count`, `--thread-count` and `--timeout` command line arguments are optional and passed to the CAWD compiler. See the [CAWD compiler Command Line Options section][cawd-compiler-options-spec]. When the builder is run by the `.targets` file of the verification package, these arguments always have a value, since the `.props` file of the package gives each of the corresponding properties a default value (see the [C#V Verification Default Options section][verification-default-options-spec]). If the user sets one of these properties to an empty value, the argument is empty and the builder reports an `InvalidCommandLine` error. When an argument is missing, for example when the builder is run outside of MSBuild, `--pipe-count` defaults to `DefaultPipeCount`, and `--thread-count` and `--timeout` default to `0`, so that the corresponding option is not given to the compiler.
 
 ## Exit Codes
 
@@ -262,13 +126,9 @@ The builder catches the exceptions that the operations don't handle. It displays
 
 ### Summary Error
 
-The `Exec` task decides whether the command failed from its exit code, and the errors displayed by the builder are not enough to fail the build. If the builder displays an error but exits with zero, `Exec` sets its `ExitCode` output to `-1`, so the `Error` task below still fails the target. When the exit code is not zero, `Exec` also adds its own error, `MSB3073`, or `MSB3075` for the exit code 5, whose message suggests that the user doesn't have sufficient rights to run the command, since this code means "access denied" on Windows.
-
-For this reason, the `CawdVerify` target runs the builder with `IgnoreExitCode` set to `true`, and reports a single error of its own when the exit code is not zero (see the [Setup](#setup) section):
+The `Exec` task that runs the builder ignores its exit code, and the `CawdVerify` target reports a single error of its own after the errors displayed by the builder when the exit code is not zero (see the [C#V Verification Summary Error section][verification-summary-error-spec]):
 
 `error CAWD8000: The contract verification failed.`
-
-This error follows the errors displayed by the builder. It also fails the build if the builder ended without displaying an error, for example if it crashed.
 
 ## Cancellation
 
@@ -277,7 +137,7 @@ The builder has no time limit on the total duration of a verification. A verific
 The user cancels the build in the usual way: Ctrl+C in a `dotnet build` console, or **Build > Cancel** in Visual Studio. MSBuild then cancels the `Exec` task that runs the builder, by terminating the builder process and its child processes. The builder doesn't get a chance to perform any operation before it terminates, and the specification doesn't rely on one:
 + When the builder process terminates, the operating system closes its end of the pipe. The CAWD compiler detects the closed pipe and abandons the verification (see the [CAWD compiler Client Side section][cawd-compiler-client-side-spec]).
 + The CAWD compiler is started as a detached process (see the [CAWD interface Starting the Compiler section][cawd-interface-starting-compiler-spec]), so terminating the builder doesn't terminate the compiler, even when the builder started it. Other verifications in progress continue.
-+ The `CawdVerify` target touches the `cawd.stamp` file only after a successful verification, so the next build verifies the code again.
++ The `CawdVerify` target touches the `cawd.stamp` file only after a successful verification, so the next build verifies the code again (see the [C#V Verification Running the Builder section][verification-running-builder-spec]).
 
 When the builder runs in a console, it can receive Ctrl+C before MSBuild terminates it. In that case, it closes its end of the pipe and exits with the `Canceled` exit code. This is a best effort only: MSBuild may terminate the builder first, and in Visual Studio the builder receives no signal at all.
 
@@ -317,7 +177,7 @@ The `ProjectData` record is filled as follows:
   * `Checksum` is computed with `SourceFile.ComputeChecksum` from the text of the file (`SourceText.ToString()`). The file is read with `SourceText.From`, from a stream and with no encoding given, as the CAWD engine reads it (see the CAWD engine specification), so that both obtain the same text, including for a file without byte order mark that is not valid UTF-8. The `/codepage:` option is ignored, as it is by the engine.
 + The generated files are the `.cs` files in the directory given with the `/generatedfilesout:` option and its subdirectories, in the ordinal order of their full path. If the option is absent there are no generated files. For each generated file:
   * `FilePath` is the full path of the file. Since Roslyn names the generated trees after this directory, it is also the path of the tree in the compilation.
-  * `Text` is the text of the file, read as for source files. The interface requires it for code produced by a source generator.
+  * `Text` is the text of the file, read as for source files.
   * `Checksum` is computed as for source files.
 + `MetadataReferences` contains the references of the parsed arguments, in the order of the command line. For each reference, `FilePath` is the full path of the assembly, and `Aliases` and `EmbedInteropTypes` are the corresponding properties of the reference: references given with `/link:` embed their interop types.
 + `ProjectReferences` is empty: MSBuild gives the projects that the project references to Roslyn as assemblies, and they are in `MetadataReferences`.
@@ -397,7 +257,12 @@ The builder displays the diagnostics of the result (see the [Diagnostics of the 
 
 `Verification successful.` is a plain line, not an error or a warning.
 
-[verification-readme]: https://github.com/C-Sharp-V/Verification/blob/master/README.md
+[verification-spec]: https://github.com/C-Sharp-V/Verification/blob/master/Doc/CSharpV-Verification-Specifications.md
+[verification-targets-spec]: https://github.com/C-Sharp-V/Verification/blob/master/Doc/CSharpV-Verification-Specifications.md#targets-file
+[verification-running-builder-spec]: https://github.com/C-Sharp-V/Verification/blob/master/Doc/CSharpV-Verification-Specifications.md#running-the-builder
+[verification-checking-platform-spec]: https://github.com/C-Sharp-V/Verification/blob/master/Doc/CSharpV-Verification-Specifications.md#checking-the-platform
+[verification-default-options-spec]: https://github.com/C-Sharp-V/Verification/blob/master/Doc/CSharpV-Verification-Specifications.md#default-options
+[verification-summary-error-spec]: https://github.com/C-Sharp-V/Verification/blob/master/Doc/CSharpV-Verification-Specifications.md#summary-error
 [cawd-compiler-options-spec]: https://github.com/C-Sharp-V/CawdCompiler/blob/master/Doc/CSharpV-CAWD-Compiler-Specifications.md#command-line-options
 [cawd-interface-compilation-id-spec]: https://github.com/C-Sharp-V/CawdInterface/blob/master/Doc/CSharpV-CAWD-Interface-Specifications.md#compilation-id
 [cawd-interface-starting-compiler-spec]: https://github.com/C-Sharp-V/CawdInterface/blob/master/Doc/CSharpV-CAWD-Interface-Specifications.md#starting-the-compiler
