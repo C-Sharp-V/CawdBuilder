@@ -159,7 +159,9 @@ The builder then calls `IsCompilerRunning` and if this method returns `false`, s
 
 ### Compilation ID
 
-The builder passes the values of `--project` and `--intermediate-output-path` (see the [Command Line Arguments](#command-line-arguments) section) unchanged, with `builder` as the client name, to `GetCompilationId` to obtain the compilation ID (see the [CAWD interface Compilation ID section][cawd-interface-compilation-id-spec]).
+The builder passes the values of `--project` and `--intermediate-output-path` (see the [Command Line Arguments](#command-line-arguments) section) unchanged, with the client name, to `GetCompilationId` to obtain the compilation ID (see the [CAWD interface Compilation ID section][cawd-interface-compilation-id-spec]).
+
+The client name is `builder-` followed by a GUID, created once when the builder starts. Two builders that verify the same project at the same time therefore have different compilation IDs, and their requests don't replace each other in the CAWD compiler: otherwise, the request of one of them could be dropped, and its build would fail.
 
 ### Code Base
 

@@ -26,9 +26,24 @@ internal sealed class RequestTests
 
         using IDisposable Scope = Assert.EnterMultipleScope();
         Assert.That(Compiler.Request.IsSupported, Is.True);
-        Assert.That(Compiler.Request.CompilationId, Is.EqualTo(CompilationIdProvider.GetCompilationId(Project.ProjectPath, Sample.IntermediateOutputPath, "builder")));
+        Assert.That(Compiler.Request.CompilationId, Is.EqualTo(CompilationIdProvider.GetCompilationId(Project.ProjectPath, Sample.IntermediateOutputPath, Program.ClientName)));
         Assert.That(Sent.Projects.Single().ProjectFilePath, Is.EqualTo(Project.ProjectPath));
         Assert.That(Sent.Projects.Single().SourceFiles.Single().FilePath, Is.EqualTo(Project.Folder.GetPath(Sample.SourceFileName)));
+    }
+
+    [Test]
+    public void TestClientName()
+    {
+        const string Prefix = "builder-";
+        string ClientName = Program.ClientName;
+
+        Assert.That(ClientName, Does.StartWith(Prefix));
+
+        bool IsValidGuid = Guid.TryParseExact(ClientName[Prefix.Length..], "D", out Guid Suffix);
+
+        using IDisposable Scope = Assert.EnterMultipleScope();
+        Assert.That(IsValidGuid, Is.True);
+        Assert.That(Suffix, Is.Not.EqualTo(Guid.Empty));
     }
 
     // The size of the generated file is adjusted so that the request fills the pipe exactly.

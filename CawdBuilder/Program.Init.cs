@@ -1,5 +1,6 @@
 namespace CSharpV.Cawd.Builder;
 
+using System;
 using System.ComponentModel.DataAnnotations;
 using System.Diagnostics;
 using System.Threading.Tasks;
@@ -17,9 +18,9 @@ using McMaster.Extensions.CommandLineUtils;
 internal partial class Program(ICompilerHost host)
 {
     /// <summary>
-    /// The client name used to obtain the compilation ID.
+    /// The client name used to obtain the compilation ID, different each time the builder runs.
     /// </summary>
-    internal const string ClientName = "builder";
+    internal static readonly string ClientName = $"builder-{Guid.NewGuid()}";
 
     #region Init
     /// <summary>
