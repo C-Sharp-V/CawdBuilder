@@ -23,6 +23,11 @@ internal interface ICompilerHost
     TimeSpan BusyTimeout { get; }
 
     /// <summary>
+    /// Gets the time without a part of the result after which the builder decides that the compiler was interrupted.
+    /// </summary>
+    TimeSpan TransferTimeout { get; }
+
+    /// <summary>
     /// Checks whether the compiler is running.
     /// </summary>
     /// <returns><see langword="true"/> if the compiler is running; otherwise, <see langword="false"/>.</returns>

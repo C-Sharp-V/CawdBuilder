@@ -28,6 +28,9 @@ internal sealed class CompilerHost : ICompilerHost
 
     /// <inheritdoc/>
     public TimeSpan BusyTimeout => TimeSpan.FromSeconds(Constants.BusyInterval * 10);
+
+    /// <inheritdoc/>
+    public TimeSpan TransferTimeout => TimeSpan.FromSeconds(Constants.TransferTimeout);
     #endregion
 
     /// <inheritdoc/>

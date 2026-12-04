@@ -14,6 +14,8 @@ internal sealed class TestCompilerHost : ICompilerHost
 
     public TimeSpan BusyTimeout { get; init; } = TimeSpan.FromMilliseconds(500);
 
+    public TimeSpan TransferTimeout { get; init; } = TimeSpan.FromMilliseconds(500);
+
     public bool IsRunning { get; set; }
 
     public IReadOnlyList<StartRequest> StartRequestList => StartList;

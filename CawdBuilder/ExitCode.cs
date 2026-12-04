@@ -26,7 +26,7 @@ internal enum ExitCode
     Failure = 3,
 
     /// <summary>
-    /// The compiler is no longer sending notifications of activity.
+    /// The compiler is no longer sending notifications of activity, or stopped sending the result before it was complete.
     /// </summary>
     Timeout = 4,
 
@@ -41,7 +41,7 @@ internal enum ExitCode
     Canceled = 6,
 
     /// <summary>
-    /// The code base doesn't fit in a pipe.
+    /// The request that contains the code base would be larger than the maximum size of a frame.
     /// </summary>
     CodeBaseTooLarge = 7,
 

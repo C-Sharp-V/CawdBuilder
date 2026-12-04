@@ -15,6 +15,7 @@ internal partial class Program
 {
     private const int NotificationSize = 4;
 
+    // A request larger than the buffer of the pipe is written as the compiler reads it, which only starts when a compilation thread grabs the request: there is no time limit.
     private static async Task SendAsync(Stream pipe, byte[] request, CancellationToken cancellationToken)
     {
         try
@@ -74,20 +75,17 @@ internal partial class Program
         }
     }
 
-    private static async Task<VerificationResult> ReceiveResultAsync(Stream pipe, long compilationId, CancellationToken cancellationToken)
+    private async Task<VerificationResult> ReceiveResultAsync(Stream pipe, long compilationId, CancellationToken cancellationToken)
     {
         byte[] Header = new byte[Constants.FrameHeaderSize];
-        await ReadExactlyAsync(pipe, Header, cancellationToken).ConfigureAwait(false);
+        await ReadTransferAsync(pipe, Header, cancellationToken).ConfigureAwait(false);
 
         // Stryker disable once Boolean : isRequest: true only rejects frames shorter than a request header, and no valid result is that short.
         bool IsValidLength = DataExchange.TryGetFrameLength(Header, isRequest: false, out int Length);
 
         if (IsValidLength)
         {
-            byte[] Frame = new byte[Constants.FrameHeaderSize + Length];
-            Header.CopyTo(Frame, 0);
-            await ReadExactlyAsync(pipe, Frame.AsMemory(Constants.FrameHeaderSize), cancellationToken).ConfigureAwait(false);
-
+            byte[] Frame = await ReadFrameAsync(pipe, Header, Length, cancellationToken).ConfigureAwait(false);
             VerificationResult Result = ToVerificationResult(Frame);
 
             if (Result.CompilationId == compilationId)
@@ -95,6 +93,63 @@ internal partial class Program
         }
 
         throw InvalidResult();
+    }
+
+    // The buffer grows as the bytes arrive, rather than being allocated with the length of the frame, so that a corrupted length doesn't cause a large allocation.
+    private async Task<byte[]> ReadFrameAsync(Stream pipe, byte[] header, int length, CancellationToken cancellationToken)
+    {
+        int FrameSize = Constants.FrameHeaderSize + length;
+        byte[] Frame = new byte[Math.Min(FrameSize, Constants.PipeSize)];
+        int Position = Constants.FrameHeaderSize;
+
+        header.CopyTo(Frame, 0);
+
+        while (Position < FrameSize)
+        {
+            if (Position == Frame.Length)
+                Array.Resize(ref Frame, (int)Math.Min(2L * Frame.Length, FrameSize));
+
+            Position += await ReadPartAsync(pipe, Frame.AsMemory(Position), cancellationToken).ConfigureAwait(false);
+        }
+
+        return Frame;
+    }
+
+    private async Task ReadTransferAsync(Stream pipe, Memory<byte> buffer, CancellationToken cancellationToken)
+    {
+        int Position = 0;
+
+        while (Position < buffer.Length)
+            Position += await ReadPartAsync(pipe, buffer[Position..], cancellationToken).ConfigureAwait(false);
+    }
+
+    // The result can arrive in several parts. The time limit counts from the Ready notification, then from each part.
+    private async Task<int> ReadPartAsync(Stream pipe, Memory<byte> buffer, CancellationToken cancellationToken)
+    {
+        using CancellationTokenSource TimeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        TimeoutSource.CancelAfter(host.TransferTimeout);
+
+        try
+        {
+            return await ReadAtLeastOneAsync(pipe, buffer, TimeoutSource.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new BuilderException(ExitCode.Timeout, "The CAWD compiler stopped sending the result.");
+        }
+    }
+
+    // A pipe closed before a byte is read throws EndOfStreamException, which is an IOException.
+    private static async Task<int> ReadAtLeastOneAsync(Stream pipe, Memory<byte> buffer, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await pipe.ReadAtLeastAsync(buffer, minimumBytes: 1, throwOnEndOfStream: true, cancellationToken).ConfigureAwait(false);
+        }
+        catch (IOException)
+        {
+            throw ClosedUnexpectedly();
+        }
     }
 
     private static VerificationResult ToVerificationResult(byte[] frame)
@@ -125,7 +180,7 @@ internal partial class Program
         }
         catch (IOException)
         {
-            throw new BuilderException("The CAWD compiler closed the connection unexpectedly.");
+            throw ClosedUnexpectedly();
         }
     }
 
@@ -141,4 +196,7 @@ internal partial class Program
 
     private static BuilderException InvalidResult()
         => new("The CAWD compiler sent an invalid result.");
+
+    private static BuilderException ClosedUnexpectedly()
+        => new("The CAWD compiler closed the connection unexpectedly.");
 }

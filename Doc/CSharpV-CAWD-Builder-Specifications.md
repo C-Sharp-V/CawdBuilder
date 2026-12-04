@@ -22,7 +22,9 @@ It uses the `Microsoft.CodeAnalysis.CSharp` package, version 5.3, to parse the c
 
 ## Versioning
 
-This is version 1.0 of the specification.
+This is version 1.1 of the specification.
+
+Version 1.1 uses version 1.1 of the CAWD interface, which removes the limit on the size of frames (see the [CAWD interface Frames section][cawd-interface-frames-spec]). The code base is no longer limited to `PipeSize`, but to `MaxFrameSize` (see the [Preparing Data](#preparing-data) section), the result is read in several parts, with a time limit for each part (see the [Receiving Data](#receiving-data) section), and the result is never truncated (see the [Displaying Errors](#displaying-errors) section).
 
 Future versions of the specification must update the version number as follows:
 + If features are added, only the minor version number is incremented.
@@ -61,10 +63,10 @@ The exit code is non-zero if an error occurred, as specified in the table below.
 | `InvalidCommandLine` | 1 | Errors reported by the `McMaster.Extensions.CommandLineUtils` package. |
 | `CannotFindCompiler` | 2 | The CAWD builder cannot find the compiler, or cannot connect to it. |
 | `Failure` | 3 | The file given with `--args` could not be read or parsed, or the CAWD compiler reported a failure, rejected the request, closed the pipe unexpectedly or sent an invalid result. |
-| `Timeout` | 4 | The CAWD compiler is no longer sending notifications of activity. |
+| `Timeout` | 4 | The CAWD compiler is no longer sending notifications of activity, or stopped sending the result before it was complete. |
 | `VerificationErrors` | 5 | The verification ended with errors in the code base. |
 | `Canceled` | 6 | The user pressed Ctrl+C, see the [Cancellation](#cancellation) section. |
-| `CodeBaseTooLarge` | 7 | The code base doesn't fit in a pipe, see the [Preparing Data](#preparing-data) section. |
+| `CodeBaseTooLarge` | 7 | The request that contains the code base would be larger than `MaxFrameSize`, see the [Preparing Data](#preparing-data) section. |
 | `Unsupported` | 8 | The code base uses features that the translation doesn't support. |
 | `InvalidCodeBase` | 9 | The code base could not be verified as sent, for example because the C# code doesn't compile or a file has changed. |
 
@@ -114,10 +116,10 @@ Where `{nn}` is the exit code of the error, on two digits, and `{Message}` is th
 | `CAWD8001` | `InvalidCommandLine` | The errors reported by the `McMaster.Extensions.CommandLineUtils` package, which the builder catches to display them in this format. |
 | `CAWD8002` | `CannotFindCompiler` | The path of the compiler is missing or empty, no pipe could be opened, or writing to the pipe failed. |
 | `CAWD8003` | `Failure` | The file given with `--args` cannot be read or parsed, the request is rejected, the pipe is closed unexpectedly, the result is invalid, or the status of the result is `Failed`. |
-| `CAWD8004` | `Timeout` | The compiler is no longer sending `Busy` notifications. |
-| `CAWD8005` | `VerificationErrors` | The result lists no error, for example because they were removed to fit the result in a pipe. |
-| `CAWD8007` | `CodeBaseTooLarge` | The code base doesn't fit in a pipe. |
-| `CAWD8008` | `Unsupported` | The result lists no error, for example because they were removed to fit the result in a pipe. |
+| `CAWD8004` | `Timeout` | The compiler is no longer sending `Busy` notifications, or stopped sending the result. |
+| `CAWD8005` | `VerificationErrors` | The result lists no error. |
+| `CAWD8007` | `CodeBaseTooLarge` | The request that contains the code base would be larger than `MaxFrameSize`. |
+| `CAWD8008` | `Unsupported` | The result lists no error. |
 | `CAWD8009` | `InvalidCodeBase` | The `Message` of the result. |
 
 For the `VerificationErrors` and `Unsupported` exit codes, the diagnostics of the result, which have their own codes, explain the error. The builder displays the `CAWD8005` or `CAWD8008` error only when no diagnostic of the result was displayed as an error (see the [Displaying Errors](#displaying-errors) section).
@@ -194,7 +196,7 @@ The editorconfig files given with the `/analyzerconfig:` option can change the s
 
 The builder serializes the code base with `SerializeCodeBase`. It takes the default `BufferBlock` value of the CAWD interface, sets `CompilationId` to the compilation ID and `Data` to the serialized code base, then gets the bytes to send with `GetBufferBlockBytes`.
 
-If the length of these bytes, which form the complete frame of the request (see the [CAWD interface Frames section][cawd-interface-frames-spec]), exceeds `PipeSize`, the builder displays `The code base is too large to be verified ({0} bytes, the maximum is {1} bytes).`, where `{0}` is the length of the frame and `{1}` is `PipeSize`, and exits with the `CodeBaseTooLarge` error.
+These bytes form the complete frame of the request (see the [CAWD interface Frames section][cawd-interface-frames-spec]). Its length, `RequestHeaderSize` plus the length of the serialized code base, can exceed `PipeSize`. If it exceeds `MaxFrameSize`, `GetBufferBlockBytes` cannot create the frame: the builder checks the length before calling this method, displays `The code base is too large to be verified ({0} bytes, the maximum is {1} bytes).`, where `{0}` is the length the frame would have and `{1}` is `MaxFrameSize`, and exits with the `CodeBaseTooLarge` error.
 
 The data is prepared before a pipe is opened, so that the builder doesn't hold a pipe while it reads the files of the code base, and a code base that is too large never holds one.
 
@@ -212,7 +214,11 @@ A pipe can't be opened for two reasons, which the builder distinguishes with `Is
 
 ### Sending Data
 
-The builder writes the bytes to the pipe. If writing fails, for example because the compiler was stopping for inactivity when the builder opened the pipe, the builder displays `The code base could not be sent to the CAWD compiler: {0}`, where `{0}` is the message of the exception, and exits with the `CannotFindCompiler` error. This case is rare, and the user can build again.
+The builder writes the bytes to the pipe. A request larger than `PipeSize` doesn't fit in the buffer of the pipe: the write is not complete until the CAWD compiler has read the request, which it does only when a compilation thread grabs it (see the [CAWD compiler Client Side section][cawd-compiler-client-side-spec]). As when it waits for the `Received` notification, the builder waits with no time limit, until the compiler has read the request or the user cancels the build (see the [Cancellation](#cancellation) section).
+
+If writing fails, for example because the compiler was stopping for inactivity when the builder opened the pipe, the builder displays `The code base could not be sent to the CAWD compiler: {0}`, where `{0}` is the message of the exception, and exits with the `CannotFindCompiler` error. This case is rare, and the user can build again.
+
+A CAWD compiler that uses version 1.0 of the CAWD interface drops a request larger than `PipeSize` as invalid, and closes the pipe without sending `Rejected` (see the [CAWD interface Frames section][cawd-interface-frames-spec]). In that case the builder displays `The code base could not be sent to the CAWD compiler: {0}` or `The CAWD compiler closed the connection unexpectedly.` rather than the message for `Rejected` (see the [Waiting for Received](#waiting-for-received) section), since it cannot tell the cause.
 
 ### Waiting for Received
 
@@ -236,7 +242,11 @@ If `Ready` is received, the builder goes to the next step. Note that the compile
 
 ### Receiving Data
 
-The builder reads the frame of the verification result from the pipe (see the [CAWD interface Frames section][cawd-interface-frames-spec]): first the `FrameHeaderSize` bytes of the length, decoded with `TryGetFrameLength` with `isRequest` set to `false`, then the `N` bytes of the content. It converts the complete frame with `ToVerificationResult`. If `TryGetFrameLength` returns `false`, or if `ToVerificationResult` throws `InvalidDataException` because the content cannot be deserialized, the builder displays `The CAWD compiler sent an invalid result.` If the pipe is closed before the frame is complete, or if reading fails, the builder displays `The CAWD compiler closed the connection unexpectedly.` In these cases, the builder exits with the `Failure` error.
+The builder reads the frame of the verification result from the pipe (see the [CAWD interface Frames section][cawd-interface-frames-spec]): first the `FrameHeaderSize` bytes of the length, decoded with `TryGetFrameLength` with `isRequest` set to `false`, then the `N` bytes of the content. It converts the complete frame with `ToVerificationResult`.
+
+The frame can be larger than `PipeSize`, and arrive in several parts. The builder reads the parts as they arrive. It grows its buffer as the bytes arrive, starting with at most `PipeSize` bytes and doubling its size each time it is full, without exceeding the size of the frame, rather than allocating the whole frame before reading, so that a corrupted length doesn't cause a large allocation.
+
+Each read, of the length or of the content, waits for at most `TransferTimeout` seconds (see the CAWD interface), counted from the `Ready` notification for the first read, and from the previous part for the others. If no byte arrives in that time, the compiler was interrupted: the builder displays `The CAWD compiler stopped sending the result.` and exits with the `Timeout` exit code. If `TryGetFrameLength` returns `false`, or if `ToVerificationResult` throws `InvalidDataException` because the content cannot be deserialized, the builder displays `The CAWD compiler sent an invalid result.` If the pipe is closed before the frame is complete, or if reading fails, the builder displays `The CAWD compiler closed the connection unexpectedly.` In these cases, the builder exits with the `Failure` error.
 
 If the `CompilationId` of the result is not the compilation ID of the builder, including when it is zero because the data is invalid, the builder displays `The CAWD compiler sent an invalid result.` and exits with the `Failure` error.
 
@@ -244,7 +254,7 @@ The builder then closes its end of the pipe, since the CAWD compiler waits for t
 
 ### Displaying Errors
 
-The value of `IsTruncated` is ignored. The user is not informed if fewer errors are reported than what the translation library or the Dafny compiler found. In the future all errors will be reported and this member will go away.
+The value of `IsTruncated` is ignored. The CAWD compiler truncates the result only for a client that uses version 1.0 of the CAWD interface (see the [CAWD interface GetVerificationResultBytes section][cawd-interface-get-verification-result-bytes-spec]), and the builder always receives the complete result.
 
 The builder displays the diagnostics of the result (see the [Diagnostics of the Result](#diagnostics-of-the-result) section), then exits according to the `Status` of the result:
 
@@ -271,4 +281,5 @@ The builder displays the diagnostics of the result (see the [Diagnostics of the 
 [cawd-interface-finding-compiler-spec]: https://github.com/C-Sharp-V/CawdInterface/blob/master/Doc/CSharpV-CAWD-Interface-Specifications.md#finding-the-compiler
 [cawd-compiler-client-side-spec]: https://github.com/C-Sharp-V/CawdCompiler/blob/master/Doc/CSharpV-CAWD-Compiler-Specifications.md#client-side
 [cawd-interface-frames-spec]: https://github.com/C-Sharp-V/CawdInterface/blob/master/Doc/CSharpV-CAWD-Interface-Specifications.md#frames
+[cawd-interface-get-verification-result-bytes-spec]: https://github.com/C-Sharp-V/CawdInterface/blob/master/Doc/CSharpV-CAWD-Interface-Specifications.md#getverificationresultbytes
 [cawd-interface-notifications-spec]: https://github.com/C-Sharp-V/CawdInterface/blob/master/Doc/CSharpV-CAWD-Interface-Specifications.md#notifications

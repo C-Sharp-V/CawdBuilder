@@ -10,15 +10,15 @@
 
         <AssemblyName>CawdBuilder</AssemblyName>
         <RootNamespace>CSharpV.Cawd.Builder</RootNamespace>
-        <Version>1.0.0</Version>
+        <Version>1.1.0</Version>
         <Authors>David Le Bansais</Authors>
         <Company>C-Sharp-V</Company>
         <Product />
         <Title>C#V CAWD Builder</Title>
         <Description>The C#V Contract Analysis With Dafny Builder.</Description>
-        <Copyright>Copyright © 2026 David Le Bansais</Copyright>
-        <AssemblyVersion>1.0.0.1</AssemblyVersion>
-        <FileVersion>1.0.0.1</FileVersion>
+        <Copyright>Copyright © 2026 C-Sharp-V</Copyright>
+        <AssemblyVersion>1.1.0.2</AssemblyVersion>
+        <FileVersion>1.1.0.2</FileVersion>
         <RepositoryUrl>https://github.com/C-Sharp-V/CawdBuilder</RepositoryUrl>
         <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings>
 
@@ -89,8 +89,8 @@
     <ItemGroup>
         <PackageReference Include="McMaster.Extensions.CommandLineUtils" Version="5.1.0" />
         <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.3.0" />
-        <PackageReference Include="C-Sharp-V.CawdInterface-Debug" Version="1.0.0" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" />
-        <PackageReference Include="C-Sharp-V.CawdInterface" Version="1.0.0" Condition="'$(Configuration)|$(Platform)'!='Debug|x64'" />
+        <PackageReference Include="C-Sharp-V.CawdInterface-Debug" Version="1.1.0" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" />
+        <PackageReference Include="C-Sharp-V.CawdInterface" Version="1.1.0" Condition="'$(Configuration)|$(Platform)'!='Debug|x64'" />
     </ItemGroup>
 
 </Project>

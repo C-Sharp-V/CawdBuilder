@@ -19,6 +19,7 @@ internal sealed class InfrastructureTests
         Assert.That(Host.ConnectionTimeout, Is.EqualTo(TimeSpan.FromSeconds(10)));
         Assert.That(Host.RetryDelay, Is.EqualTo(TimeSpan.FromMilliseconds(100)));
         Assert.That(Host.BusyTimeout, Is.EqualTo(TimeSpan.FromSeconds(Constants.BusyInterval * 10)));
+        Assert.That(Host.TransferTimeout, Is.EqualTo(TimeSpan.FromSeconds(Constants.TransferTimeout)));
     }
 
     [Test]

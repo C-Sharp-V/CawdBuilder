@@ -91,6 +91,64 @@ internal sealed class ExchangeTests
         Assert.That(Output, Is.EqualTo(Sample.Lines("CAWD : error CAWD8003: The CAWD compiler closed the connection unexpectedly.")));
     }
 
+    // With 3 half pipes, doubling the buffer once would exceed the size of the frame. With 5, the builder grows its buffer more than once.
+    [TestCase(3)]
+    [TestCase(5)]
+    public async Task TestLargeResult(int halfPipeCount)
+    {
+        string Message = new('x', halfPipeCount * Constants.PipeSize / 2);
+
+        (int Code, string Output) = await RunAsync(async (pipe, request) =>
+        {
+            await WriteReadyAsync(pipe).ConfigureAwait(false);
+            await FakeCompiler.WriteResultAsync(pipe, new() { CompilationId = request.CompilationId, Status = VerificationStatus.Failed, Message = Message }).ConfigureAwait(false);
+        }).ConfigureAwait(false);
+
+        using IDisposable Scope = Assert.EnterMultipleScope();
+        Assert.That(Code, Is.EqualTo((int)ExitCode.Failure));
+        Assert.That(Output, Is.EqualTo(Sample.Lines($"CAWD : error CAWD8003: {Message}")));
+    }
+
+    // Each part restarts the time limit, so the total transfer can exceed it. The first part ends within the length.
+    [Test]
+    public async Task TestResultInParts()
+    {
+        (int Code, string Output) = await RunAsync(async (pipe, request) =>
+        {
+            byte[] Frame = DataExchange.GetVerificationResultBytes(new() { CompilationId = request.CompilationId, Status = VerificationStatus.Verified }, truncate: false);
+            Range[] PartList = [0..2, 2..6, 6..];
+
+            await WriteReadyAsync(pipe).ConfigureAwait(false);
+
+            foreach (Range Part in PartList)
+            {
+                await Task.Delay(300).ConfigureAwait(false);
+                await FakeCompiler.WriteAsync(pipe, Frame[Part]).ConfigureAwait(false);
+            }
+        }).ConfigureAwait(false);
+
+        using IDisposable Scope = Assert.EnterMultipleScope();
+        Assert.That(Code, Is.Zero);
+        Assert.That(Output, Is.EqualTo(Sample.Lines("Verification successful.")));
+    }
+
+    [TestCase(0)]
+    [TestCase(2)]
+    [TestCase(6)]
+    public async Task TestTransferTimeout(int sentLength)
+    {
+        (int Code, string Output) = await RunAsync(async (pipe, request) =>
+        {
+            byte[] Frame = DataExchange.GetVerificationResultBytes(new() { CompilationId = request.CompilationId, Status = VerificationStatus.Verified }, truncate: false);
+            await WriteReadyAsync(pipe).ConfigureAwait(false);
+            await FakeCompiler.WriteAsync(pipe, Frame[..sentLength]).ConfigureAwait(false);
+        }).ConfigureAwait(false);
+
+        using IDisposable Scope = Assert.EnterMultipleScope();
+        Assert.That(Code, Is.EqualTo((int)ExitCode.Timeout));
+        Assert.That(Output, Is.EqualTo(Sample.Lines("CAWD : error CAWD8004: The CAWD compiler stopped sending the result.")));
+    }
+
     [Test]
     public async Task TestBusyTimeout()
     {

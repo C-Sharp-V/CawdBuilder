@@ -8,7 +8,7 @@ using CSharpV.Cawd.Interface;
 /// </content>
 internal partial class Program
 {
-    // IsTruncated is ignored: the user is not informed if fewer errors are reported than what the verification found.
+    // IsTruncated is ignored: the compiler truncates the result only for a client of version 1.0 of the CAWD interface.
     private static ExitCode DisplayResult(MessageWriter writer, VerificationResult result)
     {
         bool HasDisplayedError = false;
