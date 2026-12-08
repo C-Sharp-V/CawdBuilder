@@ -118,5 +118,4 @@ internal sealed class RequestTests
         CSharpCommandLineArguments Arguments = CSharpCommandLineParser.Default.Parse(TestProject.DefaultArguments, project.Folder.Root, sdkDirectory: null);
         return CodeBaseFactory.Create(Arguments, project.ProjectPath, project.Folder.Root);
     }
-
 }

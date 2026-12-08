@@ -10,15 +10,15 @@
 
         <AssemblyName>CawdBuilder</AssemblyName>
         <RootNamespace>CSharpV.Cawd.Builder</RootNamespace>
-        <Version>1.1.0</Version>
+        <Version>1.1.1</Version>
         <Authors>David Le Bansais</Authors>
         <Company>C-Sharp-V</Company>
         <Product />
         <Title>C#V CAWD Builder</Title>
         <Description>The C#V Contract Analysis With Dafny Builder.</Description>
         <Copyright>Copyright © 2026 C-Sharp-V</Copyright>
-        <AssemblyVersion>1.1.0.2</AssemblyVersion>
-        <FileVersion>1.1.0.2</FileVersion>
+        <AssemblyVersion>1.1.1.3</AssemblyVersion>
+        <FileVersion>1.1.1.3</FileVersion>
         <RepositoryUrl>https://github.com/C-Sharp-V/CawdBuilder</RepositoryUrl>
         <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings>
 
