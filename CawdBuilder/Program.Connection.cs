@@ -7,6 +7,7 @@ using System.IO.Pipes;
 using System.Threading;
 using System.Threading.Tasks;
 using CSharpV.Cawd.Interface;
+using CSharpV.StrykerTools;
 
 /// <content>
 /// Contains the operations that open a pipe to the compiler.
@@ -31,9 +32,7 @@ internal partial class Program
 
             if (host.IsCompilerRunning())
                 NotRunningWatch.Restart();
-
-            // Stryker disable once Equality : > and >= differ only when the elapsed time equals the timeout to the tick, which no test can arrange.
-            else if (NotRunningWatch.Elapsed >= host.ConnectionTimeout)
+            else if (NotRunningWatch.IsTimedOut(host.ConnectionTimeout))
                 throw new BuilderException(ExitCode.CannotFindCompiler, "No connection to the CAWD compiler could be opened.");
 
             await Task.Delay(host.RetryDelay, cancellationToken).ConfigureAwait(false);
