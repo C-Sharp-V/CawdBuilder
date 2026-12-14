@@ -55,7 +55,7 @@ internal sealed class ExchangeTests
     [Test]
     public async Task TestClosedBeforeReceived()
     {
-        (int Code, string Output) = await RunAsync((pipe, _) => CloseAsync(pipe)).ConfigureAwait(false);
+        (int Code, string Output) = await RunAsync((_, _) => Task.CompletedTask, isClosedAfterScript: true).ConfigureAwait(false);
 
         using IDisposable Scope = Assert.EnterMultipleScope();
         Assert.That(Code, Is.EqualTo((int)ExitCode.Failure));
@@ -65,11 +65,9 @@ internal sealed class ExchangeTests
     [Test]
     public async Task TestClosedBeforeReady()
     {
-        (int Code, string Output) = await RunAsync(async (pipe, _) =>
-        {
-            await FakeCompiler.WriteNotificationAsync(pipe, Notification.Received).ConfigureAwait(false);
-            await CloseAsync(pipe).ConfigureAwait(false);
-        }).ConfigureAwait(false);
+        (int Code, string Output) = await RunAsync(
+            (pipe, _) => FakeCompiler.WriteNotificationAsync(pipe, Notification.Received),
+            isClosedAfterScript: true).ConfigureAwait(false);
 
         using IDisposable Scope = Assert.EnterMultipleScope();
         Assert.That(Code, Is.EqualTo((int)ExitCode.Failure));
@@ -83,8 +81,7 @@ internal sealed class ExchangeTests
         {
             await WriteReadyAsync(pipe).ConfigureAwait(false);
             await FakeCompiler.WriteAsync(pipe, [100, 0, 0, 0, 1, 2, 3]).ConfigureAwait(false);
-            await CloseAsync(pipe).ConfigureAwait(false);
-        }).ConfigureAwait(false);
+        }, isClosedAfterScript: true).ConfigureAwait(false);
 
         using IDisposable Scope = Assert.EnterMultipleScope();
         Assert.That(Code, Is.EqualTo((int)ExitCode.Failure));
@@ -246,12 +243,12 @@ internal sealed class ExchangeTests
         Assert.That(Console.OutText, Does.StartWith("CAWD : error CAWD8002: The code base could not be sent to the CAWD compiler: "));
     }
 
-    private static async Task<(int Code, string Output)> RunAsync(Func<Stream, BufferBlock, Task> script)
+    private static async Task<(int Code, string Output)> RunAsync(Func<Stream, BufferBlock, Task> script, bool isClosedAfterScript = false)
     {
         using TestProject Project = new();
         using TestConsole Console = new();
         TestCompilerHost Host = new() { IsRunning = true };
-        FakeCompiler Compiler = new(Host.GetPipeName(0), script);
+        FakeCompiler Compiler = new(Host.GetPipeName(0), script, isClosedAfterScript);
 
         int Code;
         await using (Compiler.ConfigureAwait(false))
@@ -274,7 +271,4 @@ internal sealed class ExchangeTests
         await Task.Delay(100).ConfigureAwait(false);
         Server.Disconnect();
     }
-
-    private static async Task CloseAsync(Stream pipe)
-        => await pipe.DisposeAsync().ConfigureAwait(false);
 }
