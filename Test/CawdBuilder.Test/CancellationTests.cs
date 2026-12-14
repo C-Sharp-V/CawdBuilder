@@ -1,6 +1,7 @@
 namespace CSharpV.Cawd.Builder.Test;
 
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using CSharpV.Cawd.Interface;
 using NUnit.Framework;
@@ -104,8 +105,10 @@ internal sealed class CancellationTests
     public void TestCancelKeyAfterDispose()
     {
         using TestConsole Console = new() { IsRemoveIgnored = true };
-        CancelKeyHandler Handler = new(Console);
-        Handler.Dispose();
+
+        using (new CancelKeyHandler(Console))
+        {
+        }
 
         bool IsIntercepted = Console.PressCancelKey(ConsoleSpecialKey.ControlC);
 
@@ -116,9 +119,11 @@ internal sealed class CancellationTests
     public void TestCancelKeyHandlerDisposesSource()
     {
         using TestConsole Console = new();
-        CancelKeyHandler Handler = new(Console);
-        Handler.Dispose();
+        CancellationToken Token;
 
-        Assert.That(() => Handler.Token.WaitHandle, Throws.TypeOf<ObjectDisposedException>());
+        using (CancelKeyHandler Handler = new(Console))
+            Token = Handler.Token;
+
+        Assert.That(() => Token.WaitHandle, Throws.TypeOf<ObjectDisposedException>());
     }
 }

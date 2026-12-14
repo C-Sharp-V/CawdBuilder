@@ -11,15 +11,16 @@ using CSharpV.Cawd.Interface;
 internal sealed class FakeCompiler : IAsyncDisposable
 {
     #region Init
-    public FakeCompiler(string pipeName, Func<Stream, BufferBlock, Task> script)
-        : this(pipeName, TimeSpan.Zero, script)
+    public FakeCompiler(string pipeName, Func<Stream, BufferBlock, Task> script, bool isClosedAfterScript = false)
+        : this(pipeName, TimeSpan.Zero, script, isClosedAfterScript)
     {
     }
 
-    public FakeCompiler(string pipeName, TimeSpan startDelay, Func<Stream, BufferBlock, Task> script)
+    public FakeCompiler(string pipeName, TimeSpan startDelay, Func<Stream, BufferBlock, Task> script, bool isClosedAfterScript = false)
     {
         PipeName = pipeName;
         Script = script;
+        IsClosedAfterScript = isClosedAfterScript;
         RunTask = RunAsync(startDelay);
     }
     #endregion
@@ -79,8 +80,6 @@ internal sealed class FakeCompiler : IAsyncDisposable
         catch (Exception args) when (args is IOException or TimeoutException or ObjectDisposedException or OperationCanceledException or InvalidDataException)
         {
         }
-
-        Server?.Dispose();
     }
 
     private async Task RunAsync(TimeSpan startDelay)
@@ -88,7 +87,7 @@ internal sealed class FakeCompiler : IAsyncDisposable
         if (startDelay > TimeSpan.Zero)
             await Task.Delay(startDelay).ConfigureAwait(false);
 
-        Server = new(PipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly, Constants.PipeSize, Constants.PipeSize);
+        using NamedPipeServerStream Server = new(PipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly, Constants.PipeSize, Constants.PipeSize);
 
         using CancellationTokenSource TimeoutSource = new(TimeSpan.FromSeconds(10));
         await Server.WaitForConnectionAsync(TimeoutSource.Token).ConfigureAwait(false);
@@ -97,7 +96,9 @@ internal sealed class FakeCompiler : IAsyncDisposable
         IsRequestRead = true;
 
         await Script(Server, Request).ConfigureAwait(false);
-        await WaitForDisconnectAsync(Server).ConfigureAwait(false);
+
+        if (!IsClosedAfterScript)
+            await WaitForDisconnectAsync(Server).ConfigureAwait(false);
     }
 
     private static async Task<BufferBlock> ReadRequestAsync(Stream pipe)
@@ -117,6 +118,6 @@ internal sealed class FakeCompiler : IAsyncDisposable
 
     private readonly string PipeName;
     private readonly Func<Stream, BufferBlock, Task> Script;
+    private readonly bool IsClosedAfterScript;
     private readonly Task RunTask;
-    private NamedPipeServerStream? Server;
 }
