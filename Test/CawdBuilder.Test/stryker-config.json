@@ -1,6 +1,9 @@
 {
     "stryker-config": {
         "test-runner": "mtp",
+        "project-info": {
+            "name": "github.com/C-Sharp-V/CawdBuilder" // Name of the project in the Stryker dashboard
+        },
         "ignore-methods": [
             "ConfigureAwait", // Ignores all ConfigureAwait
             "Debug.Assert"  // Ignores assertions

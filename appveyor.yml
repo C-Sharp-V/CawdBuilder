@@ -61,6 +61,18 @@ after_build:
   - echo Version is "%VERSION_TAG%"
 
 before_test:
+  # Upload the mutation report of master to the Stryker dashboard, from the Release job only since each upload replaces the previous one.
+  # A pull request build is excluded explicitly: its APPVEYOR_REPO_BRANCH is the target branch, master.
+  # STRYKER_DASHBOARD_API_KEY is a secure variable set in settings -> Environment -> Environment variables. Without it, nothing is uploaded.
+  - ps: |
+      $env:STRYKER_REPORTERS = '--reporter markdown --reporter json'
+      if ($env:CONFIGURATION -eq 'Release' -and $env:APPVEYOR_REPO_BRANCH -eq 'master' -and -not $env:APPVEYOR_PULL_REQUEST_NUMBER) {
+        if ($env:STRYKER_DASHBOARD_API_KEY) {
+          $env:STRYKER_REPORTERS += ' --reporter dashboard --version master'
+        } else {
+          Write-Host 'STRYKER_DASHBOARD_API_KEY is not set: the mutation report is not uploaded to the Stryker dashboard.'
+        }
+      }
   - |-
     printf "@echo ************************************************************** Starting Tests..\n" > run-tests.bat
     printf "dotnet test -c %CONFIGURATION% --output Detailed --results-directory . --coverage --coverage-output-format cobertura --coverage-output Coverage-%APPVEYOR_PROJECT_NAME%.xml\n" >> run-tests.bat
@@ -69,7 +81,7 @@ before_test:
     printf ".\packages\ReportGenerator.%report_generator_version%\Tools\Net8.0\ReportGenerator.exe ""-reports:Coverage-%APPVEYOR_PROJECT_NAME%.xml"" -targetdir:.\CoverageReports ""-assemblyfilters:+%APPVEYOR_PROJECT_NAME%"" ""-filefilters:-*.g.cs;-*C-Sharp-V.StrykerTools*"" -reporttypes:textsummary || exit /b 1\n" >> after-test.bat
     printf "powershell $ErrorActionPreference = 'Stop'; $opencover_summary = Get-Content .\CoverageReports\Summary.txt -Raw ; Write-Output $opencover_summary ; $pattern = 'Branch coverage' + [char]0x003A + ' 100' + [char]0x0025 ; if ($opencover_summary -NotMatch $pattern) { exit -1 } || exit /b 1\n" >> after-test.bat
     printf "cd ./Test/%APPVEYOR_PROJECT_NAME%.Test || exit /b 1\n" >> after-test.bat
-    printf "dotnet stryker --configuration:%CONFIGURATION% --output . --reporter ""markdown"" --reporter ""json"" || exit /b 1\n" >> after-test.bat
+    printf "dotnet stryker --configuration:%CONFIGURATION% --output . %STRYKER_REPORTERS% || exit /b 1\n" >> after-test.bat
     printf "appveyor PushArtifact ./reports/mutation-report.json -FileName mutation-report-%CONFIGURATION%.json || exit /b 1\n" >> after-test.bat
     printf "powershell $ErrorActionPreference = 'Stop'; $stryker_summary = Get-Content ./reports/mutation-report.md -Raw ; Write-Output $stryker_summary ; $pattern = 'The final mutation score is 100' ; if ($stryker_summary -NotMatch $pattern) { exit -1 } || exit /b 1\n" >> after-test.bat
 
