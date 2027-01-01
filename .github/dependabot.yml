@@ -7,6 +7,8 @@ updates:
     schedule:
       interval: weekly
       day: monday
+      time: "00:00"
+      timezone: Europe/Paris
     open-pull-requests-limit: 5
     groups:
       nuget:
@@ -18,3 +20,5 @@ updates:
     schedule:
       interval: weekly
       day: monday
+      time: "00:00"
+      timezone: Europe/Paris
