@@ -7,6 +7,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using CSharpV.Cawd.Interface;
+using CSharpV.StrykerTools;
 
 /// <content>
 /// Contains the exchange of the request, the notifications and the result with the compiler.
@@ -80,8 +81,8 @@ internal partial class Program
         byte[] Header = new byte[Constants.FrameHeaderSize];
         await ReadTransferAsync(pipe, Header, cancellationToken).ConfigureAwait(false);
 
-        // Stryker disable once Boolean : isRequest: true only rejects frames shorter than a request header, and no valid result is that short.
-        bool IsValidLength = DataExchange.TryGetFrameLength(Header, isRequest: false, out int Length);
+        // With true, only the frames shorter than a request header would be rejected, and no valid result is that short.
+        bool IsValidLength = DataExchange.TryGetFrameLength(Header, isRequest: Always.False, out int Length);
 
         if (IsValidLength)
         {
